@@ -4,7 +4,7 @@ import { createMaterials, createDesertSky } from './textures.js';
 import { buildDust2Map } from './mapDust2.js';
 import { createPlayerPhysics, stepPlayerPhysics } from './physics.js';
 import { WEAPONS, createWeaponInstance, buildViewmodel } from './weapons.js';
-import { createBots, resetBotsForRound, updateBots } from './bots.js';
+import { createBots, resetBotsForRound, updateBots, upgradeBotsToSkinned } from './bots.js';
 import { sound } from './audio.js';
 import { HudController } from './hud.js';
 import { preloadBlenderModels } from './modelLoader.js';
@@ -59,9 +59,12 @@ const map = buildDust2Map(scene, materials);
 const hud = new HudController();
 const raycaster = new THREE.Raycaster();
 
-// Preload Blender .glb assets (if generated on Mac via Blender)
+// Preload real Blender .glb weapons & skinned animated soldiers
 preloadBlenderModels().then((count) => {
-  if (count > 0 && started) rebuildViewmodel();
+  if (count > 0 && started) {
+    rebuildViewmodel();
+    upgradeBotsToSkinned(scene, bots);
+  }
 });
 
 // Visual FX pools (tracers, hit decals, ejecting brass shells, dust puffs)
@@ -148,6 +151,9 @@ const player = {
   vmKickZ: 0,
   vmKickPitch: 0,
   vmFlashTimer: 0,
+  equipAnim: 0,
+  knifeAnim: 0,
+  boltKick: 0,
   getActiveWeapon() {
     return this.slots[this.activeSlot] || this.slots[3];
   }
@@ -157,6 +163,7 @@ function rebuildViewmodel() {
   if (player.viewmodel) camera.remove(player.viewmodel);
   const wInst = player.getActiveWeapon();
   player.viewmodel = buildViewmodel(wInst.id, wInst.silenced);
+  player.equipAnim = 1.0;
   camera.add(player.viewmodel);
 }
 
@@ -177,7 +184,7 @@ function startMatch() {
   // Remove old bots
   for (const b of bots) scene.remove(b.mesh);
   player.team = selectedTeam;
-  player.money = 800;
+  player.money = 4800;
   player.kills = 0;
   player.deaths = 0;
   player.armor = 0;
@@ -310,7 +317,6 @@ function applyDamageToBot(bot, dmg, headshot, killerName, killerTeam, weaponName
   if (bot.hp <= 0) {
     bot.alive = false;
     bot.deaths++;
-    bot.mesh.visible = false;
     hud.addKillfeed(killerName, killerTeam, bot.name, bot.team, weaponName, headshot);
     if (killerName === 'You') {
       player.kills++;
@@ -382,8 +388,11 @@ function firePlayerWeapon(isAlt = false) {
   player.vmKickZ = wInst.id === 'awp' ? 0.14 : 0.06;
   player.vmKickPitch = wInst.id === 'awp' ? 0.12 : 0.04;
 
-  // Muzzle flash + dynamic light + brass shell ejection
-  if (wInst.id !== 'knife') {
+  // Muzzle flash + dynamic light + brass shell ejection + bolt/knife animation
+  if (wInst.id === 'knife') {
+    player.knifeAnim = 1.0;
+  } else {
+    player.boltKick = 1.0;
     ejectBrassShell();
     if (!wInst.silenced) {
       muzzleLight.intensity = wInst.id === 'awp' ? 9 : 5.5;
@@ -814,14 +823,57 @@ function loop(now) {
     camera.rotation.y = player.phys.yaw;
     camera.rotation.x = player.phys.pitch;
 
-    // Viewmodel recoil & walk bob
+    // Articulated First-Person Hands & Weapon Animations (draw, sway, breathing, reload, knife slash, bolt blowback)
     if (player.viewmodel) {
       player.vmKickZ += (0 - player.vmKickZ) * Math.min(1, dt * 16);
       player.vmKickPitch += (0 - player.vmKickPitch) * Math.min(1, dt * 14);
+      player.equipAnim = Math.max(0, player.equipAnim - dt * 3.8);
+      player.knifeAnim = Math.max(0, player.knifeAnim - dt * 3.6);
+      player.boltKick = Math.max(0, player.boltKick - dt * 14);
+
       const spd = Math.hypot(player.phys.vx, player.phys.vz);
-      const bob = player.phys.onGround && spd > 0.5 ? Math.sin(now * 0.011) * 0.012 : 0;
-      player.viewmodel.position.set(0, bob - (player.reloading ? 0.14 : 0), player.vmKickZ);
-      player.viewmodel.rotation.x = player.vmKickPitch;
+      const moving = player.phys.onGround && spd > 0.4;
+      const walkT = now * 0.011;
+      const bobX = moving ? Math.cos(walkT * 0.5) * 0.014 : Math.sin(now * 0.002) * 0.002;
+      const bobY = moving ? Math.abs(Math.sin(walkT)) * 0.016 : Math.cos(now * 0.0025) * 0.003;
+
+      // Equip raise offset
+      const equipY = -player.equipAnim * 0.24;
+      const equipRotX = -player.equipAnim * 0.45;
+
+      // Knife horizontal slash & forward lunge
+      const kWave = Math.sin(player.knifeAnim * Math.PI);
+      const knifeX = -kWave * 0.22;
+      const knifeZ = -kWave * 0.16;
+      const knifeRotY = kWave * 0.95;
+
+      // Reload tilt + animated left hand & magazine drop/insert
+      let reloadRoll = 0;
+      let reloadPitch = 0;
+      const leftHand = player.viewmodel.getObjectByName('left_hand_group');
+      const mag = player.viewmodel.getObjectByName('magazine');
+      if (player.reloading && wDef.reloadTime > 0) {
+        const p = 1 - Math.max(0, player.reloadTimer / wDef.reloadTime);
+        const tilt = Math.sin(p * Math.PI);
+        reloadRoll = tilt * 0.42;
+        reloadPitch = -tilt * 0.22;
+        const magDrop = p < 0.5 ? Math.sin(p * Math.PI) : Math.sin((1 - p) * Math.PI);
+        if (leftHand) leftHand.position.set(0, -magDrop * 0.18, magDrop * 0.06);
+        if (mag) mag.position.set(0, -magDrop * 0.22, 0);
+      } else {
+        if (leftHand) leftHand.position.set(0, 0, 0);
+        if (mag) mag.position.set(0, 0, 0);
+      }
+
+      // Slide / charging-handle blowback on shot
+      const bolt = player.viewmodel.getObjectByName('moving_bolt');
+      if (bolt) {
+        if (bolt.userData.baseZ === undefined) bolt.userData.baseZ = bolt.position.z;
+        bolt.position.z = bolt.userData.baseZ + player.boltKick * 0.055;
+      }
+
+      player.viewmodel.position.set(bobX + knifeX, bobY + equipY, player.vmKickZ + knifeZ);
+      player.viewmodel.rotation.set(player.vmKickPitch + equipRotX + reloadPitch, knifeRotY, reloadRoll);
 
       if (player.vmFlashTimer > 0) {
         player.vmFlashTimer -= dt;

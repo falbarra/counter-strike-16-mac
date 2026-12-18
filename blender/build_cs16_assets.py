@@ -280,10 +280,6 @@ def build_soldier(team):
     add_sphere("Head_Helmet", 0.158, (0.0, -0.01, 1.62), scale=(1.02, 1.12, 0.72), mat=helmet)
     add_sphere("Head_Visor", 0.118, (0.0, 0.075, 1.56), scale=(1.05, 0.78, 0.44), mat=visor)
 
-    # Detailed cylindrical rifle held across chest
-    add_machined_part("RifleBody", (0.052, 0.46, 0.082), (0.14, 0.38, 1.08), mat=rifle, bevel=0.008)
-    add_cyl("RifleBarrel", 0.014, 0.40, (0.14, 0.72, 1.09), rot=(math.pi / 2, 0, 0), mat=rifle)
-
     export_glb("ct_soldier.glb" if is_ct else "t_soldier.glb")
 
 
