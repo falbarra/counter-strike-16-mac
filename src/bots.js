@@ -77,22 +77,27 @@ function createBotVisual(team, variantIdx) {
   const skinned = cloneSkinnedBot(variant, isCT);
 
   if (skinned) {
-    // Mixamo Soldier faces +Z in bind pose; rotate 180° so bot faces -Z (forward)
-    skinned.model.rotation.y = Math.PI;
+    // bot_*.glb already faces -Z (forward) in bind pose — no 180° flip!
+    skinned.model.rotation.y = 0;
     rig.add(skinned.model);
 
     // Start Idle animation immediately
     const idleAction = skinned.actions.idle || Object.values(skinned.actions)[0];
     if (idleAction) idleAction.play();
 
-    // Attach weapon anchor to right hand bone if present, else chest
+    // Attach weapon anchor to RightHand bone with Mixamo world-scale compensation
     const weaponAnchor = new THREE.Group();
     let rightHandBone = null;
     skinned.model.traverse((o) => {
       if (o.isBone && /RightHand$/i.test(o.name)) rightHandBone = o;
     });
     if (rightHandBone) {
-      weaponAnchor.position.set(0, 0.08, 0.04);
+      rig.updateMatrixWorld(true);
+      const ws = new THREE.Vector3();
+      rightHandBone.getWorldScale(ws);
+      const k = ws.x > 0.0001 ? 1 / ws.x : 1;
+      weaponAnchor.scale.setScalar(k);
+      weaponAnchor.position.set(-0.038 * k, 0.115 * k, 0.08 * k);
       weaponAnchor.rotation.set(Math.PI / 2, 0, 0);
       rightHandBone.add(weaponAnchor);
     } else {
