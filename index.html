@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Counter-Strike 1.6 — de_dust2</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Damage vignette & AWP Scope -->
+  <div id="damage-flash"></div>
+  <div id="awp-scope">
+    <div class="scope-h"></div>
+    <div class="scope-v"></div>
+    <div class="scope-ring"></div>
+  </div>
+
+  <!-- Classic CS 1.6 Dynamic Green Crosshair -->
+  <div id="crosshair">
+    <span class="ch-top"></span>
+    <span class="ch-bottom"></span>
+    <span class="ch-left"></span>
+    <span class="ch-right"></span>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" style="display:none;">
+    <!-- Top Left: Radar & FPS -->
+    <div id="radar-wrap">
+      <canvas id="radar-canvas" width="144" height="144"></canvas>
+      <div id="fps-counter">60 FPS</div>
+    </div>
+
+    <!-- Top Center: Scoreboard Pill -->
+    <div id="top-score">
+      <span class="team-ct">CT <strong id="score-ct">0</strong></span>
+      <span class="score-sep">|</span>
+      <span class="team-t">T <strong id="score-t">0</strong></span>
+    </div>
+
+    <!-- Top Right: Killfeed -->
+    <div id="killfeed"></div>
+
+    <!-- Center Announcements & C4 Progress -->
+    <div id="round-banner"></div>
+    <div id="action-hint"></div>
+    <div id="action-progress-wrap" style="display:none;">
+      <div id="action-progress-label">PLANTING C4...</div>
+      <div class="progress-track"><div id="action-progress-fill"></div></div>
+    </div>
+
+    <!-- Bottom Classic Amber CS 1.6 Bar -->
+    <div id="hud-bottom">
+      <div class="hud-left">
+        <div class="hud-stat"><span class="hud-icon">+</span><span id="hud-hp">100</span></div>
+        <div class="hud-stat"><span class="hud-icon">⛨</span><span id="hud-armor">100</span></div>
+      </div>
+      <div class="hud-center">
+        <div id="hud-timer">1:55</div>
+      </div>
+      <div class="hud-right">
+        <div id="hud-money">$ 800</div>
+        <div class="hud-weapon-row">
+          <span id="hud-weapon">USP .45</span>
+          <span id="hud-ammo">12 | 100</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Classic CS 1.6 Buy Menu (B) -->
+  <div id="buy-menu" style="display:none;">
+    <div class="cs-panel buy-panel">
+      <div class="cs-panel-header">
+        <span>BUY MENU — EQUIPMENT & WEAPONS</span>
+        <span class="muted">[B] o [ESC] para cerrar</span>
+      </div>
+      <div class="buy-grid">
+        <button class="buy-item" data-buy="deagle"><span class="key">1</span><span>Desert Eagle .50</span><span class="price">$650</span></button>
+        <button class="buy-item" data-buy="mp5"><span class="key">2</span><span>MP5 Navy</span><span class="price">$1500</span></button>
+        <button class="buy-item" data-buy="ak47"><span class="key">3</span><span>CV-47 (AK-47)</span><span class="price">$2500</span></button>
+        <button class="buy-item" data-buy="m4a1"><span class="key">4</span><span>Maverick M4A1</span><span class="price">$3100</span></button>
+        <button class="buy-item" data-buy="awp"><span class="key">5</span><span>Magnum Sniper (AWP)</span><span class="price">$4750</span></button>
+        <button class="buy-item" data-buy="armor"><span class="key">6</span><span>Kevlar + Helmet</span><span class="price">$1000</span></button>
+        <button class="buy-item" data-buy="defuse"><span class="key">7</span><span>Defuse Kit (CT)</span><span class="price">$200</span></button>
+        <button class="buy-item" data-buy="ammo"><span class="key">8</span><span>Full Ammo Refill</span><span class="price">$150</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Classic CS 1.6 Scoreboard (Tab) -->
+  <div id="scoreboard" style="display:none;">
+    <div class="cs-panel sb-panel">
+      <div class="cs-panel-header">
+        <span>COUNTER-STRIKE 1.6 — de_dust2</span>
+        <span>5v5 Bomb Defusal</span>
+      </div>
+      <div class="sb-section">
+        <div class="sb-team-hdr ct-hdr">Counter-Terrorists — Rounds: <span id="sb-ct-score">0</span></div>
+        <table>
+          <thead><tr><th>Player</th><th>Status</th><th>Kills</th><th>Deaths</th><th>Money</th></tr></thead>
+          <tbody id="sb-ct-body"></tbody>
+        </table>
+      </div>
+      <div class="sb-section">
+        <div class="sb-team-hdr t-hdr">Terrorists — Rounds: <span id="sb-t-score">0</span></div>
+        <table>
+          <thead><tr><th>Player</th><th>Status</th><th>Kills</th><th>Deaths</th><th>Money</th></tr></thead>
+          <tbody id="sb-t-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu / Pause Overlay -->
+  <div id="main-menu">
+    <div class="menu-box">
+      <div class="menu-logo">COUNTER-STRIKE <span>1.6</span></div>
+      <div class="menu-sub">de_dust2 · Tactical Bomb Defusal · 60–120 FPS</div>
+
+      <div class="menu-row">
+        <label>Equipo</label>
+        <div class="seg-group" id="team-select">
+          <button class="seg active" data-team="CT">Counter-Terrorists</button>
+          <button class="seg" data-team="T">Terrorists</button>
+        </div>
+      </div>
+
+      <div class="menu-row">
+        <label>Dificultad de Bots</label>
+        <div class="seg-group" id="diff-select">
+          <button class="seg" data-diff="easy">Fácil</button>
+          <button class="seg active" data-diff="normal">Normal</button>
+          <button class="seg" data-diff="hard">Experto</button>
+        </div>
+      </div>
+
+      <div class="menu-row">
+        <label>Sensibilidad Mouse: <strong id="sens-val">1.0</strong></label>
+        <input type="range" id="sens-slider" min="0.3" max="2.5" step="0.1" value="1.0" />
+      </div>
+
+      <div class="menu-actions">
+        <button id="btn-play" class="btn-primary">JUGAR PARTIDA (de_dust2)</button>
+        <button id="btn-resume" class="btn-secondary" style="display:none;">CONTINUAR PARTIDA</button>
+      </div>
+
+      <div class="controls-help">
+        <div><strong>WASD</strong> Moverse · <strong>Space</strong> Saltar · <strong>Ctrl</strong> Agacharse · <strong>Shift</strong> Caminar</div>
+        <div><strong>Click Izq</strong> Disparar · <strong>Click Der / F</strong> Mira AWP / Silenciador · <strong>R</strong> Recargar</div>
+        <div><strong>1-5</strong> Cambiar arma · <strong>B</strong> Menú de Compra · <strong>E</strong> Plantar / Desactivar C4 · <strong>Tab</strong> Marcador</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

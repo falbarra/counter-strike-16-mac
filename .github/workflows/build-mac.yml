@@ -1,0 +1,54 @@
+name: Build macOS DMG
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build macOS DMG & ZIP (Apple Silicon + Intel)
+        run: npm run dist:mac
+
+      - name: Upload macOS Installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: counter-strike-16-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Counter-Strike 1.6 for macOS (v1.0.0)
+          body: |
+            Instalador nativo de **Counter-Strike 1.6 (de_dust2)** para macOS (Apple Silicon `arm64` e Intel `x64`).
+
+            ### Cómo instalar
+            1. Descarga el archivo `.dmg` correspondiente a tu Mac (`arm64` para M1/M2/M3/M4, o `x64` para Intel).
+            2. Ábrelo y arrastra **Counter-Strike 1.6** a tu carpeta **Aplicaciones**.
+            3. Si macOS muestra aviso de desarrollador no verificado, ejecuta una vez en Terminal:
+               ```bash
+               xattr -cr "/Applications/Counter-Strike 1.6.app"
+               ```
+          files: |
+            release/*.dmg
+            release/*.zip

@@ -1,0 +1,50 @@
+{
+  "name": "cs-16-mac",
+  "version": "1.0.0",
+  "description": "Counter-Strike 1.6 (de_dust2) 3D tactical FPS for macOS",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server.js",
+    "app": "vite build && electron .",
+    "dist:mac": "vite build && electron-builder --mac dmg zip",
+    "dist:mac:dir": "vite build && electron-builder --mac dir"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "vite": "^6.0.0"
+  },
+  "build": {
+    "appId": "com.falbarra.cs16",
+    "productName": "Counter-Strike 1.6",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.action-games",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64", "x64"]
+        }
+      ]
+    }
+  }
+}
