@@ -9,6 +9,7 @@
     "build": "vite build",
     "start": "node server.js",
     "app": "vite build && electron .",
+    "assets:blender": "/Applications/Blender.app/Contents/MacOS/Blender --background --python blender/build_cs16_assets.py",
     "dist:mac": "vite build && electron-builder --mac dmg zip",
     "dist:mac:dir": "vite build && electron-builder --mac dir"
   },

@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { createMaterials } from './textures.js';
+import { createMaterials, createDesertSky } from './textures.js';
 import { buildDust2Map } from './mapDust2.js';
 import { createPlayerPhysics, stepPlayerPhysics } from './physics.js';
 import { WEAPONS, createWeaponInstance, buildViewmodel } from './weapons.js';
 import { createBots, resetBotsForRound, updateBots } from './bots.js';
 import { sound } from './audio.js';
 import { HudController } from './hud.js';
+import { preloadBlenderModels } from './modelLoader.js';
 
 const canvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({
@@ -16,26 +17,35 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.BasicShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xcab998);
-scene.fog = new THREE.Fog(0xcab998, 52, 138);
+scene.background = new THREE.Color(0xd2bfa0);
+scene.fog = new THREE.FogExp2(0xd6c3a4, 0.0068);
+createDesertSky(scene);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 220);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 240);
 scene.add(camera);
 
-// Desert Dust2 lighting
-const hemi = new THREE.HemisphereLight(0xfff5e0, 0x8b7654, 0.95);
+// Dynamic muzzle flash point light attached to camera
+const muzzleLight = new THREE.PointLight(0xffb84d, 0, 8, 2);
+muzzleLight.position.set(0.25, -0.1, -0.9);
+camera.add(muzzleLight);
+
+// Realistic Dust2 Middle-Eastern daylight + cool sky bounce
+const hemi = new THREE.HemisphereLight(0xdbe8ff, 0x8d724c, 0.85);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff0cc, 1.15);
-sun.position.set(36, 58, 24);
+const sun = new THREE.DirectionalLight(0xfff1d0, 1.75);
+sun.position.set(42, 64, 28);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.left = -62;
-sun.shadow.camera.right = 62;
-sun.shadow.camera.top = 62;
-sun.shadow.camera.bottom = -62;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0005;
+sun.shadow.camera.left = -64;
+sun.shadow.camera.right = 64;
+sun.shadow.camera.top = 64;
+sun.shadow.camera.bottom = -64;
 scene.add(sun);
 
 const materials = createMaterials();
@@ -43,12 +53,24 @@ const map = buildDust2Map(scene, materials);
 const hud = new HudController();
 const raycaster = new THREE.Raycaster();
 
-// Visual FX pools (tracers & hit sparks)
+// Preload Blender .glb assets (if generated on Mac via Blender)
+preloadBlenderModels().then((count) => {
+  if (count > 0 && started) rebuildViewmodel();
+});
+
+// Visual FX pools (tracers, hit decals, ejecting brass shells, dust puffs)
 const tracers = [];
 const impacts = [];
+const shells = [];
+const puffs = [];
 const impactGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
-const impactMat = new THREE.MeshBasicMaterial({ color: 0x221d16 });
-const bloodMat = new THREE.MeshBasicMaterial({ color: 0xb31212 });
+const impactMat = new THREE.MeshBasicMaterial({ color: 0x1e1913 });
+const bloodMat = new THREE.MeshBasicMaterial({ color: 0x990e0e });
+const shellGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.032, 6);
+const shellMat = new THREE.MeshStandardMaterial({ color: 0xd9a838, roughness: 0.25, metalness: 0.92 });
+const puffGeo = new THREE.DodecahedronGeometry(0.11, 0);
+const sandPuffMat = new THREE.MeshBasicMaterial({ color: 0xd6c099, transparent: true, opacity: 0.55 });
+const bloodPuffMat = new THREE.MeshBasicMaterial({ color: 0xa61515, transparent: true, opacity: 0.65 });
 
 // Planted C4 3D mesh
 const c4WorldMesh = new THREE.Group();
@@ -255,6 +277,22 @@ function spawnImpact(point, isBlood = false) {
   if (impacts.length > 48) {
     scene.remove(impacts.shift());
   }
+  // Rising sand/blood impact dust puff
+  const puff = new THREE.Mesh(puffGeo, isBlood ? bloodPuffMat : sandPuffMat);
+  puff.position.copy(point);
+  puff.scale.setScalar(0.5);
+  scene.add(puff);
+  puffs.push({ mesh: puff, life: 0.34, vy: 0.8 + Math.random() * 0.5 });
+}
+
+function ejectBrassShell() {
+  const shell = new THREE.Mesh(shellGeo, shellMat);
+  const localPos = new THREE.Vector3(0.24, -0.14, -0.42);
+  localPos.applyMatrix4(camera.matrixWorld);
+  shell.position.copy(localPos);
+  const right = new THREE.Vector3(1, 0.35 + Math.random() * 0.25, 0.1).applyQuaternion(camera.quaternion);
+  scene.add(shell);
+  shells.push({ mesh: shell, vx: right.x * 2.4, vy: right.y * 2.4 + 0.8, vz: right.z * 2.4, life: 0.75 });
 }
 
 function applyDamageToBot(bot, dmg, headshot, killerName, killerTeam, weaponName, weaponId) {
@@ -338,13 +376,19 @@ function firePlayerWeapon(isAlt = false) {
   player.vmKickZ = wInst.id === 'awp' ? 0.14 : 0.06;
   player.vmKickPitch = wInst.id === 'awp' ? 0.12 : 0.04;
 
-  // Muzzle flash
-  if (player.viewmodel && wInst.id !== 'knife' && !wInst.silenced) {
-    const fl = player.viewmodel.getObjectByName('muzzle_flash');
-    if (fl) {
-      fl.visible = true;
-      fl.rotation.z = Math.random() * Math.PI;
-      player.vmFlashTimer = 0.045;
+  // Muzzle flash + dynamic light + brass shell ejection
+  if (wInst.id !== 'knife') {
+    ejectBrassShell();
+    if (!wInst.silenced) {
+      muzzleLight.intensity = wInst.id === 'awp' ? 9 : 5.5;
+      if (player.viewmodel) {
+        const fl = player.viewmodel.getObjectByName('muzzle_flash');
+        if (fl) {
+          fl.visible = true;
+          fl.rotation.z = Math.random() * Math.PI;
+          player.vmFlashTimer = 0.045;
+        }
+      }
     }
   }
   sound.playShot(wInst.id, wInst.silenced, 0);
@@ -828,12 +872,39 @@ function loop(now) {
       if (roundRestartTimer <= 0) startRound();
     }
 
-    // Update tracers
+    // Update tracers, muzzle light, spinning brass shells, and dust puffs
+    if (muzzleLight.intensity > 0) {
+      muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 110);
+    }
     for (let i = tracers.length - 1; i >= 0; i--) {
       tracers[i].life -= dt;
       if (tracers[i].life <= 0) {
         scene.remove(tracers[i].line);
         tracers.splice(i, 1);
+      }
+    }
+    for (let i = shells.length - 1; i >= 0; i--) {
+      const s = shells[i];
+      s.life -= dt;
+      s.vy -= 14 * dt;
+      s.mesh.position.x += s.vx * dt;
+      s.mesh.position.y += s.vy * dt;
+      s.mesh.position.z += s.vz * dt;
+      s.mesh.rotation.x += 18 * dt;
+      s.mesh.rotation.z += 14 * dt;
+      if (s.life <= 0) {
+        scene.remove(s.mesh);
+        shells.splice(i, 1);
+      }
+    }
+    for (let i = puffs.length - 1; i >= 0; i--) {
+      const p = puffs[i];
+      p.life -= dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.scale.addScalar(dt * 2.2);
+      if (p.life <= 0) {
+        scene.remove(p.mesh);
+        puffs.splice(i, 1);
       }
     }
 

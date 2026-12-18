@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { findFloorUnder, collidesBox } from './physics.js';
 import { WEAPONS } from './weapons.js';
+import { cloneBlenderModel } from './modelLoader.js';
 
 const CT_NAMES = ['Bot Maverick', 'Bot Stone', 'Bot Falcon', 'Bot Ghost', 'Bot Steel'];
 const T_NAMES = ['Bot Viper', 'Bot Ripper', 'Bot Crusher', 'Bot Cobra', 'Bot Wolf'];
@@ -15,61 +16,100 @@ function createBotMesh(team) {
   const group = new THREE.Group();
   const isCT = team === 'CT';
 
-  const uniformMat = new THREE.MeshLambertMaterial({ color: isCT ? 0x2a3b52 : 0x6b6043 });
-  const vestMat = new THREE.MeshLambertMaterial({ color: isCT ? 0x1c2738 : 0x473e2c });
-  const headMat = new THREE.MeshLambertMaterial({ color: isCT ? 0x223045 : 0x2a2520 });
-  const visorMat = new THREE.MeshLambertMaterial({ color: isCT ? 0x5599cc : 0xc69c72 });
-  const gunMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
+  // Use Blender-generated PBR .glb soldier if built on Mac!
+  const glbModel = cloneBlenderModel(isCT ? 'ct_soldier' : 't_soldier');
+  if (glbModel) {
+    // Rotate so Blender +Y faces -Z (bot forward direction)
+    glbModel.rotation.y = Math.PI;
+    glbModel.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.userData.hitbox = obj.name.startsWith('Head') ? 'head' : 'body';
+      }
+    });
+    group.add(glbModel);
+    const flash = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.13, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffd25a })
+    );
+    flash.position.set(0.22, 1.08, -0.85);
+    flash.visible = false;
+    group.add(flash);
+    const dummyLeg = { rotation: { x: 0 } };
+    return { group, leftLeg: dummyLeg, rightLeg: dummyLeg, flash };
+  }
 
-  // Legs
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), uniformMat);
+  // High-detail PBR procedural fallback
+  const uniformMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x26384e : 0x695e42, roughness: 0.85, metalness: 0.02 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x182332 : 0x433a29, roughness: 0.72, metalness: 0.08 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.6, metalness: 0.1 });
+  const headMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x1e2c40 : 0x26211c, roughness: 0.5, metalness: 0.12 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x3b86b8 : 0xc69c72, roughness: 0.18, metalness: 0.45 });
+  const gunMat = new THREE.MeshStandardMaterial({ color: 0x202326, roughness: 0.35, metalness: 0.85 });
+
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.72, 0.23), uniformMat);
   leftLeg.position.set(-0.14, 0.36, 0);
+  leftLeg.castShadow = true;
   leftLeg.userData.hitbox = 'body';
   group.add(leftLeg);
 
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), uniformMat);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.72, 0.23), uniformMat);
   rightLeg.position.set(0.14, 0.36, 0);
+  rightLeg.castShadow = true;
   rightLeg.userData.hitbox = 'body';
   group.add(rightLeg);
 
-  // Torso / Kevlar
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.66, 0.32), vestMat);
+  for (const bx of [-0.14, 0.14]) {
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.29), bootMat);
+    boot.position.set(bx, 0.08, -0.02);
+    boot.userData.hitbox = 'body';
+    group.add(boot);
+  }
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.64, 0.31), vestMat);
   torso.position.set(0, 1.04, 0);
+  torso.castShadow = true;
   torso.userData.hitbox = 'body';
   group.add(torso);
 
-  // Arms
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.18), uniformMat);
-  leftArm.position.set(-0.34, 1.04, -0.06);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.16), vestMat);
+  pack.position.set(0, 1.08, 0.21);
+  pack.userData.hitbox = 'body';
+  group.add(pack);
+
+  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.54, 0.18), uniformMat);
+  leftArm.position.set(-0.33, 1.04, -0.06);
   leftArm.rotation.x = -0.35;
   leftArm.userData.hitbox = 'body';
   group.add(leftArm);
 
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.56, 0.18), uniformMat);
-  rightArm.position.set(0.34, 1.04, -0.14);
+  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.54, 0.18), uniformMat);
+  rightArm.position.set(0.33, 1.04, -0.14);
   rightArm.rotation.x = -0.6;
   rightArm.userData.hitbox = 'body';
   group.add(rightArm);
 
-  // Head hitbox (accurate CS 1.6 headshot target!)
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), headMat);
-  head.position.set(0, 1.56, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), headMat);
+  head.position.set(0, 1.54, 0);
+  head.castShadow = true;
   head.userData.hitbox = 'head';
   group.add(head);
 
+  const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.36), headMat);
+  helmet.position.set(0, 1.64, 0.01);
+  helmet.userData.hitbox = 'head';
+  group.add(helmet);
+
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.11, 0.06), visorMat);
-  visor.position.set(0, 1.57, -0.17);
+  visor.position.set(0, 1.56, -0.17);
   visor.userData.hitbox = 'head';
   group.add(visor);
 
-  // Rifle prop
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.75), gunMat);
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.78), gunMat);
   gun.position.set(0.28, 1.08, -0.45);
   group.add(gun);
 
-  // Muzzle flash
   const flash = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.12, 0),
+    new THREE.OctahedronGeometry(0.13, 0),
     new THREE.MeshBasicMaterial({ color: 0xffcc44 })
   );
   flash.position.set(0.28, 1.08, -0.88);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { cloneBlenderModel } from './modelLoader.js';
 
 export const WEAPONS = {
   knife: {
@@ -218,16 +219,43 @@ export function createWeaponInstance(weaponId) {
   };
 }
 
-// Build crisp low-poly CS 1.6 first-person viewmodel
+// Build realistic PBR CS 1.6 first-person viewmodel (prefers Blender .glb when present)
 export function buildViewmodel(weaponId, silenced = false) {
   const root = new THREE.Group();
-  const darkMetal = new THREE.MeshLambertMaterial({ color: 0x26292e });
-  const gunMetal = new THREE.MeshLambertMaterial({ color: 0x454b52 });
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x7b4a22 });
-  const oliveMat = new THREE.MeshLambertMaterial({ color: 0x3b4d33 });
-  const gloveMat = new THREE.MeshLambertMaterial({ color: 0x222521 });
-  const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x3c4338 });
-  const bladeMat = new THREE.MeshLambertMaterial({ color: 0xbac4cc });
+  let muzzleZ = -0.68;
+  let muzzleY = -0.14;
+
+  const glb = cloneBlenderModel(weaponId);
+  if (glb) {
+    root.add(glb);
+    if (silenced && (weaponId === 'm4a1' || weaponId === 'usp')) {
+      const silMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.35, metalness: 0.85 });
+      const sil = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.2, 12), silMat);
+      sil.rotation.x = Math.PI / 2;
+      sil.position.set(0.2, -0.155, weaponId === 'm4a1' ? -1.12 : -0.68);
+      root.add(sil);
+      muzzleZ = weaponId === 'm4a1' ? -1.24 : -0.8;
+    } else {
+      muzzleZ = weaponId === 'awp' ? -1.22 : (weaponId === 'ak47' || weaponId === 'm4a1' ? -1.08 : -0.64);
+    }
+    const flash = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.08, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffd56a, transparent: true, opacity: 0.95 })
+    );
+    flash.position.set(0.2, muzzleY, muzzleZ);
+    flash.visible = false;
+    flash.name = 'muzzle_flash';
+    root.add(flash);
+    return root;
+  }
+
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x202328, roughness: 0.34, metalness: 0.88 });
+  const gunMetal = new THREE.MeshStandardMaterial({ color: 0x3f454d, roughness: 0.38, metalness: 0.84 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x76411b, roughness: 0.46, metalness: 0.04 });
+  const oliveMat = new THREE.MeshStandardMaterial({ color: 0x33472b, roughness: 0.54, metalness: 0.08 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1d201c, roughness: 0.72, metalness: 0.05 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x353c31, roughness: 0.86, metalness: 0.0 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd4, roughness: 0.18, metalness: 0.95 });
 
   // Classic right forearm + glove
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.34), sleeveMat);
@@ -239,8 +267,8 @@ export function buildViewmodel(weaponId, silenced = false) {
   hand.position.set(0.21, -0.22, -0.34);
   root.add(hand);
 
-  let muzzleZ = -0.68;
-  let muzzleY = -0.14;
+  muzzleZ = -0.68;
+  muzzleY = -0.14;
 
   if (weaponId === 'knife') {
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.036, 0.12), darkMetal);
