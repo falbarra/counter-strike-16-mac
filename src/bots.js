@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { findFloorUnder, collidesBox } from './physics.js';
 import { WEAPONS } from './weapons.js';
-import { BOT_VARIANTS, cloneSkinnedBot, cloneWorldRifle } from './modelLoader.js';
+import { BOT_VARIANTS, cloneSkinnedBot, cloneWorldRifle, getFaceMaterial } from './modelLoader.js';
 
 const CT_NAMES = ['Bot Maverick', 'Bot Stone', 'Bot Falcon', 'Bot Ghost', 'Bot Steel'];
 const T_NAMES = ['Bot Viper', 'Bot Ripper', 'Bot Crusher', 'Bot Cobra', 'Bot Wolf'];
 
 export const DIFFICULTY = {
-  easy: { reaction: 0.55, aimSpread: 0.11, fireRateMult: 0.6, speed: 4.6 },
-  normal: { reaction: 0.34, aimSpread: 0.065, fireRateMult: 0.85, speed: 5.2 },
-  hard: { reaction: 0.18, aimSpread: 0.032, fireRateMult: 1.0, speed: 5.7 }
+  easy: { reaction: 0.55, aimSpread: 0.11, fireRateMult: 0.6, speed: 4.5 },
+  normal: { reaction: 0.34, aimSpread: 0.065, fireRateMult: 0.85, speed: 5.1 },
+  hard: { reaction: 0.18, aimSpread: 0.032, fireRateMult: 1.0, speed: 5.6 }
 };
+
+function lerpAngle(a, b, t) {
+  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + diff * t;
+}
 
 function buildThirdPersonWeapon(weaponId) {
   if (weaponId === 'ak47' || weaponId === 'm4a1') {
@@ -50,6 +55,45 @@ function buildThirdPersonWeapon(weaponId) {
   return g;
 }
 
+// Photorealistic sculpted human head with face.jpg UV texture + tactical helmet/headgear
+function buildRealisticHead(isCT) {
+  const headGroup = new THREE.Group();
+  const faceMat = getFaceMaterial();
+
+  // Slightly oval anatomical cranium with front-facing photorealistic face UV
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.118, 20, 16), faceMat);
+  skull.scale.set(0.92, 1.12, 1.02);
+  // Rotate sphere so front of face.jpg (UV u=0.5) faces -Z (forward)
+  skull.rotation.y = -Math.PI / 2;
+  skull.castShadow = true;
+  headGroup.add(skull);
+
+  // Tactical ballistic helmet for CT or desert cap/headband for T (leaves full face & eyes visible!)
+  const gearMat = new THREE.MeshStandardMaterial({
+    color: isCT ? 0x1c2b3d : 0x3b3224,
+    roughness: 0.52,
+    metalness: isCT ? 0.18 : 0.05
+  });
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.132, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.48),
+    gearMat
+  );
+  helmet.scale.set(1.0, 1.0, 1.08);
+  helmet.position.set(0, 0.032, 0.01);
+  headGroup.add(helmet);
+
+  if (isCT) {
+    // Raised tactical goggles resting on the helmet brow
+    const gogMat = new THREE.MeshStandardMaterial({ color: 0x1e4f78, roughness: 0.12, metalness: 0.7 });
+    const gog = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.095, 6, 10), gogMat);
+    gog.rotation.z = Math.PI / 2;
+    gog.position.set(0, 0.078, -0.11);
+    headGroup.add(gog);
+  }
+
+  return headGroup;
+}
+
 function attachHitboxes(group, bot) {
   const invisMat = new THREE.MeshBasicMaterial({ visible: false });
   const bodyHit = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.86, 4, 8), invisMat);
@@ -77,22 +121,38 @@ function createBotVisual(team, variantIdx) {
   const skinned = cloneSkinnedBot(variant, isCT);
 
   if (skinned) {
-    // bot_*.glb already faces -Z (forward) in bind pose — no 180° flip!
     skinned.model.rotation.y = 0;
     rig.add(skinned.model);
 
-    // Start Idle animation immediately
     const idleAction = skinned.actions.idle || Object.values(skinned.actions)[0];
     if (idleAction) idleAction.play();
 
-    // Attach weapon anchor to RightHand bone with Mixamo world-scale compensation
-    const weaponAnchor = new THREE.Group();
     let rightHandBone = null;
+    let headBone = null;
     skinned.model.traverse((o) => {
-      if (o.isBone && /RightHand$/i.test(o.name)) rightHandBone = o;
+      if (o.isBone) {
+        if (/RightHand$/i.test(o.name)) rightHandBone = o;
+        if (/Head$/i.test(o.name)) headBone = o;
+      }
     });
+
+    rig.updateMatrixWorld(true);
+
+    // Attach photorealistic human face head directly onto the animated Head bone!
+    if (headBone) {
+      const wsH = new THREE.Vector3();
+      headBone.getWorldScale(wsH);
+      const kh = wsH.x > 0.0001 ? 1 / wsH.x : 1;
+      const faceHead = buildRealisticHead(isCT);
+      faceHead.scale.setScalar(kh * 1.08);
+      faceHead.position.set(0, 0.095 * kh, 0.01 * kh);
+      // Align with Mixamo Head bone forward (+Z local -> model -Z)
+      faceHead.rotation.y = Math.PI;
+      headBone.add(faceHead);
+    }
+
+    const weaponAnchor = new THREE.Group();
     if (rightHandBone) {
-      rig.updateMatrixWorld(true);
       const ws = new THREE.Vector3();
       rightHandBone.getWorldScale(ws);
       const k = ws.x > 0.0001 ? 1 / ws.x : 1;
@@ -123,20 +183,16 @@ function createBotVisual(team, variantIdx) {
     };
   }
 
-  // Fallback articulated soldier while GLBs load
-  const uniformMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x1c2c40 : 0x61553b, roughness: 0.86 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x121b28 : 0x393122, roughness: 0.72 });
-  const headMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x172435 : 0x201c17, roughness: 0.48 });
-
+  // Fallback with photorealistic face while GLBs load
+  const vestMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x162436 : 0x453b29, roughness: 0.72 });
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.55, 6, 12), vestMat);
   torso.position.set(0, 0.96, 0);
   torso.castShadow = true;
   rig.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), headMat);
-  head.position.set(0, 1.56, 0);
-  head.castShadow = true;
-  rig.add(head);
+  const faceHead = buildRealisticHead(isCT);
+  faceHead.position.set(0, 1.56, 0);
+  rig.add(faceHead);
 
   const weaponAnchor = new THREE.Group();
   weaponAnchor.position.set(0.16, 1.10, -0.26);
@@ -165,9 +221,35 @@ function switchBotAnim(bot, clipName) {
   if (!bot.isSkinned) return;
   const next = bot.actions[clipName];
   if (!next || next === bot.activeAction) return;
-  next.reset().fadeIn(0.18).play();
-  if (bot.activeAction) bot.activeAction.fadeOut(0.18);
+  next.reset().fadeIn(0.22).play();
+  if (bot.activeAction) bot.activeAction.fadeOut(0.22);
   bot.activeAction = next;
+}
+
+// Smooth bot step with step-up clearance and automatic obstacle slide-around (prevents bots getting stuck!)
+function tryMoveBot(bot, dirX, dirZ, stepDist, map) {
+  const r = 0.36;
+  const h = 1.65;
+  const angles = [0, 0.65, -0.65, 1.25, -1.25];
+  for (const ang of angles) {
+    const c = Math.cos(ang), s = Math.sin(ang);
+    const vx = dirX * c - dirZ * s;
+    const vz = dirX * s + dirZ * c;
+    const nx = bot.x + vx * stepDist;
+    const nz = bot.z + vz * stepDist;
+    if (!collidesBox(nx, bot.y, nz, r, h, map.colliders)) {
+      bot.x = nx;
+      bot.z = nz;
+      return true;
+    }
+    // Try step-up over ramps/ledges (0.58m clearance)
+    if (!collidesBox(nx, bot.y + 0.58, nz, r, h, map.colliders)) {
+      bot.x = nx;
+      bot.z = nz;
+      return true;
+    }
+  }
+  return false;
 }
 
 function findNearestWaypoint(x, z, waypoints) {
@@ -233,6 +315,9 @@ export function createBots(scene, playerTeam, countPerTeam = 5) {
         flashTimer: 0,
         recoilKick: 0,
         walkPhase: Math.random() * 6,
+        stuckTimer: 0,
+        lastCheckX: 0,
+        lastCheckZ: 0,
         mesh: visual.group,
         rig: visual.rig,
         isSkinned: visual.isSkinned,
@@ -289,6 +374,9 @@ export function resetBotsForRound(bots, map, roundNum) {
     bot.y = sp.y;
     bot.z = sp.z;
     bot.yaw = sp.yaw;
+    bot.lastCheckX = sp.x;
+    bot.lastCheckZ = sp.z;
+    bot.stuckTimer = 0;
     bot.fireCooldown = 0.5;
     bot.reactTimer = 0;
     bot.flashTimer = 0;
@@ -343,7 +431,7 @@ export function updateBots(dt, bots, player, map, bombState, difficultyKey, rayc
   for (const bot of bots) {
     if (!bot.alive) {
       if (bot.deathAnim < 1) {
-        bot.deathAnim = Math.min(1, bot.deathAnim + dt * 3.4);
+        bot.deathAnim = Math.min(1, bot.deathAnim + dt * 3.2);
         bot.rig.rotation.x = bot.deathAnim * (Math.PI / 2);
         bot.rig.position.y = bot.deathAnim * 0.16;
         bot.flash.visible = false;
@@ -398,7 +486,7 @@ export function updateBots(dt, bots, player, map, bombState, difficultyKey, rayc
     let moveState = 'idle';
     if (enemy) {
       const targetYaw = Math.atan2(-(enemy.x - bot.x), -(enemy.z - bot.z));
-      bot.yaw = targetYaw;
+      bot.yaw = lerpAngle(bot.yaw, targetYaw, Math.min(1, dt * 11));
       bot.reactTimer += dt;
 
       if (bot.reactTimer >= diff.reaction && bot.fireCooldown <= 0) {
@@ -411,11 +499,9 @@ export function updateBots(dt, bots, player, map, bombState, difficultyKey, rayc
       }
 
       const strafeDir = Math.sin(bot.walkPhase * 1.4) > 0 ? 1 : -1;
-      const sx = bot.x + Math.cos(bot.yaw) * strafeDir * diff.speed * 0.35 * dt;
-      const sz = bot.z - Math.sin(bot.yaw) * strafeDir * diff.speed * 0.35 * dt;
-      if (!collidesBox(sx, bot.y, sz, 0.42, 1.7, map.colliders)) {
-        bot.x = sx;
-        bot.z = sz;
+      const sx = Math.cos(bot.yaw) * strafeDir;
+      const sz = -Math.sin(bot.yaw) * strafeDir;
+      if (tryMoveBot(bot, sx, sz, diff.speed * 0.35 * dt, map)) {
         bot.walkPhase += dt * 7;
         moveState = 'walk';
       }
@@ -427,7 +513,7 @@ export function updateBots(dt, bots, player, map, bombState, difficultyKey, rayc
         const dz = wp.z - bot.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 1.8) {
+        if (dist < 2.2) {
           bot.pathIdx++;
           if (bot.pathIdx >= bot.path.length) {
             if (bot.team === 'T' && bot.hasC4 && !bombState.planted) {
@@ -436,29 +522,47 @@ export function updateBots(dt, bots, player, map, bombState, difficultyKey, rayc
               onBotDefuse(bot, dt);
             } else {
               const nextOpts = wp.next;
-              bot.path = [nextOpts[Math.floor(Math.random() * nextOpts.length)]];
+              const nextId = nextOpts[Math.floor(Math.random() * nextOpts.length)];
+              bot.path = [nextId];
               bot.pathIdx = 0;
             }
           }
         } else {
           const nx = dx / dist;
           const nz = dz / dist;
-          const stepX = bot.x + nx * diff.speed * dt;
-          const stepZ = bot.z + nz * diff.speed * dt;
-          if (!collidesBox(stepX, bot.y, bot.z, 0.42, 1.7, map.colliders)) bot.x = stepX;
-          if (!collidesBox(bot.x, bot.y, stepZ, 0.42, 1.7, map.colliders)) bot.z = stepZ;
-          bot.yaw = Math.atan2(-nx, -nz);
-          bot.walkPhase += dt * 10.5;
-          moveState = 'run';
+          const moved = tryMoveBot(bot, nx, nz, diff.speed * dt, map);
+          const targetYaw = Math.atan2(-nx, -nz);
+          bot.yaw = lerpAngle(bot.yaw, targetYaw, Math.min(1, dt * 8));
+          if (moved) {
+            bot.walkPhase += dt * 10.5;
+            moveState = 'run';
+          }
         }
+      }
+
+      // Stuck watchdog: if bot barely moved in 0.55s, re-route to a clear neighbor waypoint!
+      bot.stuckTimer += dt;
+      if (bot.stuckTimer >= 0.55) {
+        const movedDist = Math.hypot(bot.x - bot.lastCheckX, bot.z - bot.lastCheckZ);
+        if (movedDist < 0.28) {
+          const curWp = findNearestWaypoint(bot.x, bot.z, map.waypoints);
+          const opts = map.waypoints[curWp].next;
+          const nextId = opts[Math.floor(Math.random() * opts.length)];
+          bot.path = findPath(curWp, nextId, map.waypoints);
+          bot.pathIdx = 0;
+        }
+        bot.lastCheckX = bot.x;
+        bot.lastCheckZ = bot.z;
+        bot.stuckTimer = 0;
       }
     }
 
-    bot.y = findFloorUnder(bot.x, bot.y + 0.45, bot.z, 0.42, map);
+    // Smooth vertical ground tracking
+    const targetY = findFloorUnder(bot.x, bot.y + 0.55, bot.z, 0.36, map);
+    bot.y += (targetY - bot.y) * Math.min(1, dt * 16);
     bot.mesh.position.set(bot.x, bot.y, bot.z);
     bot.mesh.rotation.y = bot.yaw;
 
-    // Drive real skeletal Idle / Walk / Run animation clips!
     if (bot.isSkinned && bot.mixer) {
       switchBotAnim(bot, moveState);
       bot.mixer.update(dt * (moveState === 'run' ? 1.15 : 1.0));

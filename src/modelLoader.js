@@ -5,13 +5,15 @@ import { weaponTextureSets } from './WeaponTextures.js';
 import { applyCloth } from './Cloth.js';
 
 const loader = new GLTFLoader();
+const texLoader = new THREE.TextureLoader();
 const weaponCache = new Map();
 const botCache = new Map();
 let worldRifleTemplate = null;
+let skinTexCache = null;
+let faceMatCache = null;
 
 export const BOT_VARIANTS = ['mask', 'wrap', 'mask_cap', 'wrap_goggles'];
 
-// Exact camera-space viewmodel poses for the Blender-authored GLB weapons
 export const WEAPON_VIEW_POSES = {
   ak47: { pos: [0.27, -0.15, -0.36], rot: [0.02, 0.02, 0.03], scale: 1.0, muzzle: [0.22, -0.10, -1.02] },
   awp: { pos: [0.25, -0.165, -0.42], rot: [0.03, 0.10, 0.03], scale: 1.0, muzzle: [0.17, -0.10, -1.25] },
@@ -19,8 +21,56 @@ export const WEAPON_VIEW_POSES = {
   c4: { pos: [0.14, -0.18, -0.38], rot: [0.25, -0.25, 0.0], scale: 0.95, muzzle: [0.14, -0.18, -0.45] }
 };
 
+export function getSkinTexture() {
+  if (!skinTexCache) {
+    skinTexCache = texLoader.load('./textures/skin.jpg');
+    skinTexCache.wrapS = THREE.RepeatWrapping;
+    skinTexCache.wrapT = THREE.RepeatWrapping;
+    skinTexCache.repeat.set(2, 2);
+    skinTexCache.colorSpace = THREE.SRGBColorSpace;
+    skinTexCache.anisotropy = 8;
+  }
+  return skinTexCache;
+}
+
+export function getFaceMaterial() {
+  if (!faceMatCache) {
+    const faceTex = texLoader.load('./textures/face.jpg');
+    faceTex.colorSpace = THREE.SRGBColorSpace;
+    faceTex.anisotropy = 8;
+    faceMatCache = new THREE.MeshStandardMaterial({
+      map: faceTex,
+      roughness: 0.62,
+      metalness: 0.02,
+      envMapIntensity: 0.5
+    });
+  }
+  return faceMatCache;
+}
+
+function applySet(m, set, { color, roughness = 1, metalness, normalScale } = {}) {
+  if (!set) return;
+  if (set.map) m.map = set.map;
+  if (set.normalMap) {
+    m.normalMap = set.normalMap;
+    const ns = normalScale ?? set.normalScale ?? 0.6;
+    m.normalScale.set(ns, ns);
+  }
+  if (set.roughnessMap) m.roughnessMap = set.roughnessMap;
+  if (set.emissiveMap) {
+    m.emissiveMap = set.emissiveMap;
+    m.emissive = new THREE.Color(0xffffff);
+    m.emissiveIntensity = 0.7;
+  }
+  if (color) m.color.setRGB(...color);
+  m.roughness = roughness;
+  if (metalness !== undefined) m.metalness = metalness;
+  m.needsUpdate = true;
+}
+
 function dressWeaponMaterials(root) {
   const tex = weaponTextureSets();
+  const skinMap = getSkinTexture();
   const done = new Map();
 
   root.traverse((o) => {
@@ -31,71 +81,76 @@ function dressWeaponMaterials(root) {
       const n = (m.name || '').toLowerCase();
       m.vertexColors = false; // COLOR_0 is an edge-wear mask, not a color tint!
       if (/wood/.test(n)) {
-        m.map = tex.wood.map;
-        m.normalMap = tex.wood.normalMap;
-        m.color.setRGB(1, 1, 1);
-        m.roughness = 0.52;
-        m.metalness = 0.0;
+        applySet(m, tex.wood, { color: [1, 1, 1], roughness: 0.62, metalness: 0.0, normalScale: 0.85 });
       } else if (/bakelite/.test(n)) {
-        m.map = tex.bakelite.map;
-        m.color.setRGB(1, 1, 1);
-        m.roughness = 0.36;
-        m.metalness = 0.0;
+        applySet(m, tex.bakelite, { color: [1, 1, 1], roughness: 0.36, metalness: 0.0 });
       } else if (/awp_green|green/.test(n)) {
-        m.map = tex.speckle.map;
-        m.color.setRGB(0.18, 0.28, 0.14);
-        m.roughness = 0.55;
-        m.metalness = 0.05;
+        applySet(m, tex.polymer, { color: [0.22, 0.34, 0.17], roughness: 0.72, metalness: 0.05, normalScale: 0.55 });
       } else if (/scope_glass|lens/.test(n)) {
-        m.color.setRGB(0.08, 0.25, 0.42);
-        m.roughness = 0.06;
-        m.metalness = 0.55;
+        applySet(m, tex.lens, { color: [1, 1, 1], roughness: 0.06, metalness: 0.55 });
       } else if (/knife_edge|blade/.test(n)) {
-        m.map = tex.steel.map;
-        m.color.setRGB(0.75, 0.78, 0.82);
-        m.roughness = 0.18;
-        m.metalness = 0.95;
+        applySet(m, tex.steel, { color: [0.82, 0.85, 0.90], roughness: 0.20, metalness: 0.96, normalScale: 0.4 });
       } else if (/glove_palm/.test(n)) {
-        m.map = tex.leather?.map || tex.speckle.map;
-        m.color.setRGB(0.16, 0.14, 0.12);
-        m.roughness = 0.65;
-        m.metalness = 0.02;
+        applySet(m, tex.leather, { color: [0.26, 0.22, 0.19], roughness: 0.74, metalness: 0.02, normalScale: 0.8 });
       } else if (/glove/.test(n)) {
-        m.map = tex.glove?.map || tex.speckle.map;
-        m.color.setRGB(0.12, 0.13, 0.12);
-        m.roughness = 0.75;
-        m.metalness = 0.02;
+        applySet(m, tex.fabric, { color: [0.22, 0.24, 0.22], roughness: 0.85, metalness: 0.02, normalScale: 0.75 });
       } else if (/sleeve/.test(n)) {
-        m.map = tex.sleeve?.map || tex.speckle.map;
-        m.color.setRGB(0.22, 0.25, 0.20);
-        m.roughness = 0.88;
-        m.metalness = 0.0;
+        applySet(m, tex.ripstop, { color: [0.28, 0.32, 0.25], roughness: 0.90, metalness: 0.0, normalScale: 0.8 });
       } else if (/skin/.test(n)) {
-        m.color.setRGB(0.68, 0.48, 0.36);
-        m.roughness = 0.62;
+        m.map = skinMap;
+        m.normalMap = tex.speckle.normalMap;
+        m.normalScale.set(0.18, 0.18);
+        m.color.setRGB(1.0, 0.95, 0.92);
+        m.roughness = 0.58;
         m.metalness = 0.0;
       } else if (/steel_light/.test(n)) {
-        m.map = tex.steel.map;
-        m.color.setRGB(0.24, 0.25, 0.27);
-        m.roughness = 0.38;
-        m.metalness = 0.88;
+        applySet(m, tex.steel, { color: [0.32, 0.34, 0.37], roughness: 0.42, metalness: 0.90, normalScale: 0.55 });
       } else if (/steel/.test(n)) {
-        m.map = tex.steel.map;
-        m.color.setRGB(0.12, 0.13, 0.15);
-        m.roughness = 0.36;
-        m.metalness = 0.88;
+        applySet(m, tex.steel, { color: [0.16, 0.18, 0.21], roughness: 0.38, metalness: 0.90, normalScale: 0.55 });
       } else if (/black|rubber|polymer/.test(n)) {
-        m.map = tex.speckle.map;
-        m.color.setRGB(0.08, 0.085, 0.09);
-        m.roughness = 0.58;
-        m.metalness = 0.25;
+        applySet(m, tex.polymer, { color: [0.11, 0.12, 0.13], roughness: 0.65, metalness: 0.25, normalScale: 0.55 });
       }
-      m.envMapIntensity = 0.9;
+      m.envMapIntensity = 1.05;
       m.needsUpdate = true;
       done.set(src, m);
     }
     o.material = done.get(src);
   });
+}
+
+export function getRichWeaponMaterials() {
+  const tex = weaponTextureSets();
+  const skinMap = getSkinTexture();
+  const make = (set, opts) => {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2, envMapIntensity: 1.0 });
+    applySet(m, set, opts);
+    return m;
+  };
+  const skinMat = new THREE.MeshStandardMaterial({
+    map: skinMap,
+    normalMap: tex.speckle.normalMap,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    color: 0xfff2ea,
+    roughness: 0.58,
+    metalness: 0.0
+  });
+  return {
+    darkSteel: make(tex.steel, { color: [0.16, 0.18, 0.21], roughness: 0.36, metalness: 0.92, normalScale: 0.55 }),
+    gunMetal: make(tex.steel, { color: [0.30, 0.33, 0.37], roughness: 0.40, metalness: 0.88, normalScale: 0.55 }),
+    chrome: make(tex.steel, { color: [0.85, 0.88, 0.92], roughness: 0.16, metalness: 0.97, normalScale: 0.3 }),
+    wood: make(tex.wood, { color: [1, 1, 1], roughness: 0.58, metalness: 0.0, normalScale: 0.85 }),
+    woodDark: make(tex.bakelite, { color: [0.9, 0.85, 0.8], roughness: 0.4, metalness: 0.0 }),
+    polymer: make(tex.polymer, { color: [0.12, 0.13, 0.14], roughness: 0.65, metalness: 0.15, normalScale: 0.55 }),
+    olive: make(tex.polymer, { color: [0.22, 0.34, 0.17], roughness: 0.70, metalness: 0.05, normalScale: 0.55 }),
+    tan: make(tex.polymer, { color: [0.55, 0.48, 0.36], roughness: 0.65, metalness: 0.05, normalScale: 0.5 }),
+    lens: make(tex.lens, { color: [1, 1, 1], roughness: 0.06, metalness: 0.55 }),
+    sightDot: new THREE.MeshBasicMaterial({ color: 0x8cff9a }),
+    sleeve: make(tex.ripstop, { color: [0.28, 0.32, 0.25], roughness: 0.90, metalness: 0.0, normalScale: 0.8 }),
+    glove: make(tex.fabric, { color: [0.22, 0.24, 0.22], roughness: 0.82, metalness: 0.04, normalScale: 0.75 }),
+    skin: skinMat,
+    wireRed: new THREE.MeshStandardMaterial({ color: 0xb8221e, roughness: 0.5 }),
+    wireYellow: new THREE.MeshStandardMaterial({ color: 0xd9b326, roughness: 0.5 })
+  };
 }
 
 export async function preloadBlenderModels() {
@@ -160,7 +215,6 @@ export function cloneSkinnedBot(variant, isCT) {
   if (!entry) return null;
 
   const model = SkeletonUtils.clone(entry.scene);
-  // Apply CT navy-blue / T desert Cloth shader
   const matMap = new Map();
   model.traverse((o) => {
     if (!o.isMesh) return;
@@ -170,19 +224,17 @@ export function cloneSkinnedBot(variant, isCT) {
     if (!matMap.has(o.material)) {
       const m = o.material.clone();
       m.userData = {};
-      m.envMapIntensity = 0.45;
-      applyCloth(m, { weave: 0.0, dust: 0.25, ct: isCT ? 1 : 0 });
+      m.envMapIntensity = 0.6;
+      applyCloth(m, { weave: 0.0, dust: 0.22, ct: isCT ? 1 : 0 });
       matMap.set(o.material, m);
     }
     o.material = matMap.get(o.material);
   });
 
-  // Normalize height to ~1.78m standing soldier
   const box = new THREE.Box3().setFromObject(model);
   const h = box.max.y - box.min.y;
   if (h > 0.2) {
-    const s = 1.78 / h;
-    model.scale.setScalar(s);
+    model.scale.setScalar(1.78 / h);
   }
 
   const mixer = new THREE.AnimationMixer(model);

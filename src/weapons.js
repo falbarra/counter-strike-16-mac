@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cloneBlenderModel, WEAPON_VIEW_POSES } from './modelLoader.js';
+import { cloneBlenderModel, WEAPON_VIEW_POSES, getRichWeaponMaterials } from './modelLoader.js';
 
 export const WEAPONS = {
   knife: {
@@ -288,7 +288,7 @@ function addArticulatedHand(parent, m, side, handPos, armPos, armRot) {
 // Build unmistakable, high-detail first-person weapon viewmodel with articulated hands, moving slide/bolt, and reloadable mag
 export function buildViewmodel(weaponId, silenced = false) {
   const root = new THREE.Group();
-  const m = getWeaponMaterials();
+  const m = getRichWeaponMaterials();
   let muzzleZ = -0.7;
   let muzzleY = -0.14;
 

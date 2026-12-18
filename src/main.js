@@ -35,10 +35,14 @@ scene.environmentIntensity = 0.55;
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 240);
 scene.add(camera);
 
-// Dynamic muzzle flash point light attached to camera
+// Dynamic muzzle flash point light + dedicated FP hand/weapon fill light so skin & steel textures pop
 const muzzleLight = new THREE.PointLight(0xffb84d, 0, 8, 2);
 muzzleLight.position.set(0.25, -0.1, -0.9);
 camera.add(muzzleLight);
+
+const fpFillLight = new THREE.PointLight(0xfff4e4, 1.25, 2.4, 1.5);
+fpFillLight.position.set(-0.22, 0.25, 0.15);
+camera.add(fpFillLight);
 
 // Realistic Dust2 Middle-Eastern daylight + cool sky bounce
 const hemi = new THREE.HemisphereLight(0xdbe8ff, 0x8d724c, 0.85);
@@ -593,12 +597,18 @@ window.addEventListener('mouseup', (e) => {
 
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
+let swayX = 0, swayY = 0;
+
 window.addEventListener('mousemove', (e) => {
   if (!mouseLocked || !player.alive || buyMenuOpen) return;
   const zoomScale = player.zoomLevel === 0 ? 1 : (player.zoomLevel === 1 ? 0.45 : 0.22);
   const sens = 0.0022 * mouseSens * zoomScale;
-  player.phys.yaw -= e.movementX * sens;
-  player.phys.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.phys.pitch - e.movementY * sens));
+  const dx = Math.max(-80, Math.min(80, e.movementX));
+  const dy = Math.max(-80, Math.min(80, e.movementY));
+  player.phys.yaw -= dx * sens;
+  player.phys.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.phys.pitch - dy * sens));
+  swayX = Math.max(-0.035, Math.min(0.035, swayX - dx * 0.00022));
+  swayY = Math.max(-0.025, Math.min(0.025, swayY + dy * 0.00018));
 });
 
 document.addEventListener('pointerlockchange', () => {
@@ -704,15 +714,18 @@ function onBotDefuse(bot, dt) {
   }
 }
 
-// Main 60-120 FPS Loop
+// Main 60-120 FPS Loop with smoothed deltaTime for jitter-free motion
 let lastTime = performance.now();
+let smoothDt = 1 / 60;
 let fpsFrames = 0;
 let fpsTimer = 0;
 let currentFps = 60;
 
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  smoothDt = smoothDt * 0.72 + rawDt * 0.28;
+  const dt = smoothDt;
   lastTime = now;
 
   fpsFrames++;
@@ -872,8 +885,11 @@ function loop(now) {
         bolt.position.z = bolt.userData.baseZ + player.boltKick * 0.055;
       }
 
-      player.viewmodel.position.set(bobX + knifeX, bobY + equipY, player.vmKickZ + knifeZ);
-      player.viewmodel.rotation.set(player.vmKickPitch + equipRotX + reloadPitch, knifeRotY, reloadRoll);
+      swayX += (0 - swayX) * Math.min(1, dt * 10);
+      swayY += (0 - swayY) * Math.min(1, dt * 10);
+
+      player.viewmodel.position.set(bobX + knifeX + swayX, bobY + equipY + swayY, player.vmKickZ + knifeZ);
+      player.viewmodel.rotation.set(player.vmKickPitch + equipRotX + reloadPitch + swayY * 1.4, knifeRotY + swayX * 1.8, reloadRoll - swayX * 1.2);
 
       if (player.vmFlashTimer > 0) {
         player.vmFlashTimer -= dt;
