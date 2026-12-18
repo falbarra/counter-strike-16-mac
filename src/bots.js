@@ -38,81 +38,116 @@ function createBotMesh(team) {
     return { group, leftLeg: dummyLeg, rightLeg: dummyLeg, flash };
   }
 
-  // High-detail PBR procedural fallback
-  const uniformMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x26384e : 0x695e42, roughness: 0.85, metalness: 0.02 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x182332 : 0x433a29, roughness: 0.72, metalness: 0.08 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.6, metalness: 0.1 });
-  const headMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x1e2c40 : 0x26211c, roughness: 0.5, metalness: 0.12 });
-  const visorMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x3b86b8 : 0xc69c72, roughness: 0.18, metalness: 0.45 });
-  const gunMat = new THREE.MeshStandardMaterial({ color: 0x202326, roughness: 0.35, metalness: 0.85 });
+  // Sculpted organic anatomical PBR soldier (zero Minecraft boxes!)
+  const uniformMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x1e2e42 : 0x62573c, roughness: 0.86, metalness: 0.02 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x131d2b : 0x3b3324, roughness: 0.72, metalness: 0.08 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.55, metalness: 0.12 });
+  const headMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x182536 : 0x221e19, roughness: 0.48, metalness: 0.14 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: isCT ? 0x2e7bb0 : 0xc69c72, roughness: 0.12, metalness: 0.6 });
+  const gunMat = new THREE.MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.3, metalness: 0.9 });
 
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.72, 0.23), uniformMat);
-  leftLeg.position.set(-0.14, 0.36, 0);
-  leftLeg.castShadow = true;
-  leftLeg.userData.hitbox = 'body';
-  group.add(leftLeg);
-
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.72, 0.23), uniformMat);
-  rightLeg.position.set(0.14, 0.36, 0);
-  rightLeg.castShadow = true;
-  rightLeg.userData.hitbox = 'body';
-  group.add(rightLeg);
-
-  for (const bx of [-0.14, 0.14]) {
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.29), bootMat);
-    boot.position.set(bx, 0.08, -0.02);
+  // Articulated legs (Capsules + kneepads + rounded combat boots)
+  const makeLeg = (xOff) => {
+    const leg = new THREE.Group();
+    leg.position.set(xOff, 0.80, 0);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.28, 6, 12), uniformMat);
+    thigh.position.y = -0.20;
+    thigh.castShadow = true;
+    thigh.userData.hitbox = 'body';
+    leg.add(thigh);
+    const knee = new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 8), vestMat);
+    knee.position.set(0, -0.38, -0.02);
+    knee.userData.hitbox = 'body';
+    leg.add(knee);
+    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.28, 6, 12), uniformMat);
+    calf.position.y = -0.56;
+    calf.castShadow = true;
+    calf.userData.hitbox = 'body';
+    leg.add(calf);
+    const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.12, 6, 10), bootMat);
+    boot.rotation.x = Math.PI / 2;
+    boot.position.set(0, -0.73, -0.03);
     boot.userData.hitbox = 'body';
-    group.add(boot);
-  }
+    leg.add(boot);
+    group.add(leg);
+    return leg;
+  };
+  const leftLeg = makeLeg(-0.135);
+  const rightLeg = makeLeg(0.135);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.64, 0.31), vestMat);
-  torso.position.set(0, 1.04, 0);
+  // Pelvis & sculpted Kevlar torso
+  const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), uniformMat);
+  pelvis.scale.set(1.25, 0.72, 0.82);
+  pelvis.position.set(0, 0.82, 0);
+  pelvis.userData.hitbox = 'body';
+  group.add(pelvis);
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.28, 8, 16), vestMat);
+  torso.scale.set(1.12, 1.0, 0.74);
+  torso.position.set(0, 1.12, 0);
   torso.castShadow = true;
   torso.userData.hitbox = 'body';
   group.add(torso);
 
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.4, 0.16), vestMat);
-  pack.position.set(0, 1.08, 0.21);
+  const pack = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.18, 6, 10), vestMat);
+  pack.scale.set(1.15, 1.0, 0.65);
+  pack.position.set(0, 1.15, 0.19);
   pack.userData.hitbox = 'body';
   group.add(pack);
 
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.54, 0.18), uniformMat);
-  leftArm.position.set(-0.33, 1.04, -0.06);
-  leftArm.rotation.x = -0.35;
-  leftArm.userData.hitbox = 'body';
-  group.add(leftArm);
+  // Shoulders & sculpted arms
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 8), uniformMat);
+    sh.position.set(s * 0.26, 1.32, 0);
+    sh.userData.hitbox = 'body';
+    group.add(sh);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.32, 6, 10), uniformMat);
+    arm.position.set(s * 0.29, 1.13, -0.10);
+    arm.rotation.set(-0.55, 0, s * 0.12);
+    arm.userData.hitbox = 'body';
+    group.add(arm);
+  }
 
-  const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.54, 0.18), uniformMat);
-  rightArm.position.set(0.33, 1.04, -0.14);
-  rightArm.rotation.x = -0.6;
-  rightArm.userData.hitbox = 'body';
-  group.add(rightArm);
+  // Neck + rounded anatomical Head + ballistic dome helmet + curved visor
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.072, 0.12, 12), headMat);
+  neck.position.set(0, 1.42, 0);
+  neck.userData.hitbox = 'head';
+  group.add(neck);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.32), headMat);
-  head.position.set(0, 1.54, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), headMat);
+  head.scale.set(0.95, 1.1, 1.02);
+  head.position.set(0, 1.56, 0);
   head.castShadow = true;
   head.userData.hitbox = 'head';
   group.add(head);
 
-  const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.36), headMat);
-  helmet.position.set(0, 1.64, 0.01);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.168, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), headMat);
+  helmet.scale.set(1.02, 1.0, 1.08);
+  helmet.position.set(0, 1.59, 0.01);
   helmet.userData.hitbox = 'head';
   group.add(helmet);
 
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.11, 0.06), visorMat);
-  visor.position.set(0, 1.56, -0.17);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.128, 14, 10), visorMat);
+  visor.scale.set(1.02, 0.44, 0.82);
+  visor.position.set(0, 1.56, -0.075);
   visor.userData.hitbox = 'head';
   group.add(visor);
 
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.78), gunMat);
-  gun.position.set(0.28, 1.08, -0.45);
-  group.add(gun);
+  // Cylindrical tactical rifle
+  const gunBody = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 0.54, 10), gunMat);
+  gunBody.rotation.x = Math.PI / 2;
+  gunBody.position.set(0.20, 1.09, -0.38);
+  group.add(gunBody);
+  const gunBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.014, 0.36, 10), gunMat);
+  gunBarrel.rotation.x = Math.PI / 2;
+  gunBarrel.position.set(0.20, 1.10, -0.74);
+  group.add(gunBarrel);
 
   const flash = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.13, 0),
-    new THREE.MeshBasicMaterial({ color: 0xffcc44 })
+    new THREE.MeshBasicMaterial({ color: 0xffd25a })
   );
-  flash.position.set(0.28, 1.08, -0.88);
+  flash.position.set(0.20, 1.10, -0.94);
   flash.visible = false;
   group.add(flash);
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createMaterials, createDesertSky } from './textures.js';
 import { buildDust2Map } from './mapDust2.js';
 import { createPlayerPhysics, stepPlayerPhysics } from './physics.js';
@@ -19,12 +20,17 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd2bfa0);
-scene.fog = new THREE.FogExp2(0xd6c3a4, 0.0068);
+scene.fog = new THREE.FogExp2(0xd6c3a4, 0.0055);
 createDesertSky(scene);
+
+// Real PBR IBL environment reflections for steel guns, scopes, visors, and barrels
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 240);
 scene.add(camera);

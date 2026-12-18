@@ -48,8 +48,10 @@ export function buildDust2Map(scene, mats) {
     const g = new THREE.Group();
     for (let row = 0; row < 3; row++) {
       for (let i = -1; i <= 1; i++) {
-        const bag = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.42), mats.sandbag);
-        bag.position.set(i * 0.72 + (row % 2) * 0.14, 0.12 + row * 0.22, 0);
+        const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.52, 6, 10), mats.sandbag);
+        bag.rotation.z = Math.PI / 2;
+        bag.scale.set(0.85, 1.0, 1.35);
+        bag.position.set(i * 0.72 + (row % 2) * 0.14, 0.12 + row * 0.21, 0);
         bag.castShadow = true;
         bag.receiveShadow = true;
         g.add(bag);
@@ -61,24 +63,100 @@ export function buildDust2Map(scene, mats) {
     group.add(g);
   }
 
+  function addPalmTree(x, y, z, scale = 1.0) {
+    const tree = new THREE.Group();
+    let cx = 0, cy = 0;
+    for (let i = 0; i < 6; i++) {
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22 - i * 0.018, 0.26 - i * 0.018, 1.5, 10),
+        mats.palmTrunk
+      );
+      seg.position.set(cx, cy + 0.72, 0);
+      seg.rotation.z = -0.06 * i;
+      seg.castShadow = true;
+      tree.add(seg);
+      cx += 0.09 * i;
+      cy += 1.42;
+    }
+    // Arched palm fronds
+    for (let f = 0; f < 9; f++) {
+      const ang = (f / 9) * Math.PI * 2;
+      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.45, 3.6, 5), mats.palmLeaf);
+      frond.scale.set(1.0, 1.0, 0.14);
+      frond.position.set(cx + Math.cos(ang) * 1.5, cy - 0.1, Math.sin(ang) * 1.5);
+      frond.rotation.y = -ang;
+      frond.rotation.z = -1.25;
+      frond.castShadow = true;
+      tree.add(frond);
+    }
+    tree.position.set(x, y, z);
+    tree.scale.setScalar(scale);
+    group.add(tree);
+  }
+
+  function addArchway(x, y, z, width, height, depth, rotY = 0) {
+    const shape = new THREE.Shape();
+    const hw = width / 2;
+    const archR = hw * 0.62;
+    const archY = height - archR - 0.9;
+    shape.moveTo(-hw, 0);
+    shape.lineTo(-hw, height);
+    shape.lineTo(hw, height);
+    shape.lineTo(hw, 0);
+    shape.lineTo(archR, 0);
+    shape.lineTo(archR, archY);
+    shape.absarc(0, archY, archR, 0, Math.PI, false);
+    shape.lineTo(-archR, 0);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 });
+    geo.translate(0, 0, -depth / 2);
+    const mesh = new THREE.Mesh(geo, mats.wall);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+
+  // Smooth sloped wedge ramp (no Minecraft stairs!)
   function addRamp(x1, yLow, z1, x2, yHigh, z2, axis, dir, mat) {
     const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
     const minZ = Math.min(z1, z2), maxZ = Math.max(z1, z2);
-    const steps = 8;
-    for (let i = 0; i < steps; i++) {
-      const f0 = i / steps;
-      const f1 = (i + 1) / steps;
-      const stepH = yLow + (dir > 0 ? f1 : 1 - f0) * (yHigh - yLow);
-      if (axis === 'z') {
-        const sz0 = minZ + f0 * (maxZ - minZ);
-        const sz1 = minZ + f1 * (maxZ - minZ);
-        addBox(minX, yLow - 0.1, sz0, maxX, stepH, sz1, mat, false);
+    const w = maxX - minX;
+    const d = maxZ - minZ;
+    const h = yHigh - yLow;
+
+    const shape = new THREE.Shape();
+    if (axis === 'z') {
+      if (dir > 0) {
+        shape.moveTo(0, 0); shape.lineTo(d, 0); shape.lineTo(d, h); shape.closePath();
       } else {
-        const sx0 = minX + f0 * (maxX - minX);
-        const sx1 = minX + f1 * (maxX - minX);
-        addBox(sx0, yLow - 0.1, minZ, sx1, stepH, maxZ, mat, false);
+        shape.moveTo(0, 0); shape.lineTo(d, 0); shape.lineTo(0, h); shape.closePath();
       }
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+      geo.rotateY(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(maxX, yLow, minZ);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      group.add(mesh);
+      rayMeshes.push(mesh);
+    } else {
+      if (dir > 0) {
+        shape.moveTo(0, 0); shape.lineTo(w, 0); shape.lineTo(w, h); shape.closePath();
+      } else {
+        shape.moveTo(0, 0); shape.lineTo(w, 0); shape.lineTo(0, h); shape.closePath();
+      }
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(minX, yLow, minZ);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      group.add(mesh);
+      rayMeshes.push(mesh);
     }
+
     colliders.push({
       minX, maxX, minY: yLow, maxY: yHigh, minZ, maxZ,
       isRamp: true, rampAxis: axis, rampDir: dir
@@ -202,14 +280,24 @@ export function buildDust2Map(scene, mats) {
   addBox(-14, 0, -52, 14, 0.2, -34, mats.tile);
   addBox(-10, 0.2, -40, -6.5, 1.8, -37, mats.crate);
   addBox(6, 0.2, -46, 9.5, 1.9, -43, mats.crate);
-  addBox(-14, 4.6, -35, 14, 6.4, -31, mats.wall);
-  addBox(-14.2, 4.4, -35.3, 14.2, 4.8, -30.7, mats.beam, false);
+  addArchway(0, 0, -33, 24, 8.2, 3.2, 0);
+  addArchway(0, 0, 18, 22, 8.0, 2.2, 0);
 
-  // Desert skyline architecture outside perimeter
+  // Desert palm trees & skyline domes/towers outside perimeter
+  addPalmTree(-26, 0, 44, 1.15);
+  addPalmTree(28, 0, 42, 1.05);
+  addPalmTree(50, 0, -48, 1.2);
+  addPalmTree(-50, 0, 34, 1.0);
+  addPalmTree(-22, 0, -56, 1.3);
+
   addBox(-66, 0, -64, -56, 18, -44, mats.wall, false);
   addBox(56, 0, -40, 66, 21, -18, mats.wall, false);
   addBox(-18, 0, 56, 18, 16, 66, mats.wall, false);
   addBox(30, 0, -66, 54, 15, -56, mats.wall, false);
+  // Iconic desert mosque dome silhouette in distant skyline
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(7.5, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), mats.trim);
+  dome.position.set(42, 15, -61);
+  group.add(dome);
 
   scene.add(group);
 

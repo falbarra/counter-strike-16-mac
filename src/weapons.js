@@ -257,15 +257,27 @@ export function buildViewmodel(weaponId, silenced = false) {
   const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x353c31, roughness: 0.86, metalness: 0.0 });
   const bladeMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd4, roughness: 0.18, metalness: 0.95 });
 
-  // Classic right forearm + glove
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.34), sleeveMat);
-  arm.position.set(0.24, -0.26, -0.18);
-  arm.rotation.set(0.18, -0.18, 0.1);
+  // Sculpted cylindrical forearm + gloved hand (no blocky cubes!)
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, 0.36, 14), sleeveMat);
+  arm.position.set(0.24, -0.26, -0.17);
+  arm.rotation.set(1.42, 0.0, -0.16);
   root.add(arm);
 
-  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.1), gloveMat);
-  hand.position.set(0.21, -0.22, -0.34);
+  const hand = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.048, 6, 12), gloveMat);
+  hand.position.set(0.205, -0.215, -0.35);
+  hand.rotation.x = Math.PI / 2;
   root.add(hand);
+
+  if (weaponId === 'ak47' || weaponId === 'm4a1' || weaponId === 'awp' || weaponId === 'mp5') {
+    const leftArm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.044, 0.34, 14), sleeveMat);
+    leftArm.position.set(0.04, -0.28, -0.48);
+    leftArm.rotation.set(1.26, 0.0, 0.56);
+    root.add(leftArm);
+    const leftHand = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.05, 6, 12), gloveMat);
+    leftHand.position.set(0.185, -0.205, -0.70);
+    leftHand.rotation.x = Math.PI / 2;
+    root.add(leftHand);
+  }
 
   muzzleZ = -0.68;
   muzzleY = -0.14;
